@@ -10,7 +10,7 @@ Direct 1:1 messaging between Pi sessions on the same machine. This repository is
 
 ## Releases and branch policy
 
-The current source candidate is **0.18.1-fork.12**, based on community **0.18.1**. It retains the fork's durable ask/reply, scoped routing, wake policy and runtime-version contracts while incorporating three narrowly audited broker fixes; the released **0.18.1-fork.11** remains the installation/rollback reference until this candidate is reviewed and published. Verify the matching immutable Release before installation. Fork releases use `<community-version>-fork.<revision>`; the fork revision increases without pretending to be a new upstream release.
+The current source candidate is **0.20.0-fork.1**, based on community **0.20.0** (`7e1fc99`). It integrates Rex terminal host support, top-level `projectPlacement`, `noWakeDelayMs`, Escape-safe busy message delivery, broker stability hardening, and cross-machine SSH diagnostics, while retaining the fork's default `inboundTrigger: "replies"`, durable ask/reply, scoped routing, wake policy, runtime-version, and structured `NOT_SENT`/`UNKNOWN` contracts; the released **0.19.0-fork.2** remains the installation/rollback reference until this candidate is reviewed and published. Verify the matching immutable Release before installation. Fork releases use `<community-version>-fork.<revision>`; the fork revision increases without pretending to be a new upstream release.
 
 - `main`: our maintained integration and release branch, including fork fixes.
 - `upstream-main`: an exact mirror of the community's `main`, with no fork commits. Never install from this branch.
@@ -19,7 +19,7 @@ The current source candidate is **0.18.1-fork.12**, based on community **0.18.1*
 Install the matching reproducible release only after verifying its immutable Release exists (source candidacy is not publication):
 
 ```bash
-pi install git:github.com/chenhaoxiang/pi-intercom@v0.18.1-fork.12
+pi install git:github.com/chenhaoxiang/pi-intercom@v0.20.0-fork.1
 ```
 
 [GitHub Releases](https://github.com/chenhaoxiang/pi-intercom/releases) include the installable package tarball, a provenance manifest, and `SHA256SUMS`. These GitHub releases are not npm publications under the upstream author's namespace. See [release maintenance](docs/releasing.md) for asset installation and future releases.
@@ -70,6 +70,14 @@ intercom({ action: "list" })
 intercom({ action: "send", to: "worker", message: "Please check the parser edge cases.", wake: true })
 intercom({ action: "ask", to: "planner", message: "Which compatibility behavior should I preserve?" })
 intercom({ action: "reply", replyTo: "message-id", message: "Use the existing behavior; add a regression test." })
+// Send to a visible peer session in another codebase, opening a Herdr or Rex project pane if needed
+intercom({
+  action: "send",
+  cwd: "/Users/me/projects/billing",
+  openProjectPaneIfMissing: true,
+  message: "Let's discuss the billing retry design in this repo."
+})
+// Check connection status
 intercom({ action: "status" })
 ```
 
@@ -93,7 +101,9 @@ A healthy legacy shared broker is deliberately reused; new source on disk does n
 
 ## What the fork maintains
 
-A sender can mark a `send` as information only with `noWake: true` (`--no-wake` in the CLI). An idle recipient then gets the message in its transcript without starting a turn, and the model reads it with the recipient's next turn. Busy recipients get it the same way as any other message. Asks and replies, including a `send` that answers a pending ask, always wake the recipient, and `inboundTrigger: "replies"` or `"never"` still applies as configured.
+On Pi 0.87 and later, busy interactive messages wait outside Pi's steering queue so Escape, Alt+Up, or session-tree navigation does not drop them; actionable messages continue at the turn boundary (`agent_before_settle`), while context-only messages under `inboundTrigger: "replies"` or `"never"` stay in context without triggering an extra turn.
+
+A sender can mark a `send` as information only with `noWake: true` (`--no-wake` in the CLI). An idle recipient then gets the message in its transcript without starting a turn, and the model reads it with the recipient's next turn. A recipient's `noWakeDelayMs` setting (see Configuration) gives such a message a late wake. Busy recipients get it the same way as any other message. Asks and replies, including a `send` that answers a pending ask, always wake the recipient, and `inboundTrigger: "replies"` or `"never"` still applies as configured.
 
 In fullscreen mode, a plain left-click anywhere on an intercom message expands or collapses just that message; click again to undo. Only the display changes, not the message content, what the model sees, or session history. Dragging to select text, clicking links, wheel scrolling, and double- or triple-click word and line selection keep working and do not toggle the message, though the first click of a rapid double-click can. Regular mode leaves mouse input to the terminal.
 
@@ -151,8 +161,10 @@ Useful settings include:
 ```
 
 - `inboundTrigger`: `replies` by default; `always` preserves legacy wake-on-every-message behavior, and `never` disables automatic turns. Protocol-aware ordinary `send` messages are context-only unless `wake: true`; asks/replies still wake. Unmarked legacy senders retain implicit wake so an old task handoff is not silently ignored. New clients stamp `wakeProtocol: 1`; explicit `wake: false` wins over both defaults.
-- A send result distinguishes `attention: "context_only"` from `"wake_requested"`; collapsed tool results and inbound cards display that intent too. `status` with a `messageId` performs a bounded broker status query and includes the latest receiver receipt when retained; missing or ambiguous records are explicitly `UNKNOWN`. Neither transport delivery, injection, an idle roster status, nor an exact reply proves task start or completion. See [bounded failure semantics](docs/maintenance/2026-10-27-bounded-failure-semantics.md), [attention display](docs/maintenance/2026-10-20-attention-display.md), and [mixed-version compatibility](docs/maintenance/2026-10-18-legacy-wake-compatibility.md].
-- `busyDelivery`: `steer` for prompt delivery, or `human-first` to wait for a safe turn boundary. This only controls delivery while busy; it does not turn ordinary status messages into new work.
+- `noWakeDelayMs`: optional milliseconds an idle session waits before a `noWake` message starts a turn if no turn has read it yet (`inboundTrigger` still applies; unset disables delayed wake).
+- A send result distinguishes `attention: "context_only"` from `"wake_requested"`; collapsed tool results and inbound cards display that intent too. `status` with a `messageId` performs a bounded broker status query and includes the latest receiver receipt when retained; missing or ambiguous records are explicitly `UNKNOWN`. Neither transport delivery, injection, an idle roster status, nor an exact reply proves task start or completion. See [bounded failure semantics](docs/maintenance/2026-10-27-bounded-failure-semantics.md), [attention display](docs/maintenance/2026-10-20-attention-display.md), and [mixed-version compatibility](docs/maintenance/2026-10-18-legacy-wake-compatibility.md).
+- `busyDelivery`: `steer` for prompt delivery (waiting outside Pi's steering queue on Pi 0.87+ so Escape does not drop it), or `human-first` to wait for a safe turn boundary. This only controls delivery while busy; it does not turn ordinary status messages into new work.
+- `projectPlacement`: `"pane"` (beside caller, default), `"tab"` (new Herdr app tab or Rex window), or `"space"` (Herdr space or Rex session). `herdr.projectPlacement` remains supported in the Herdr app when `projectPlacement` is unset.
 - `stableId`: optional restart-stable session identity; use a distinct value per live session; after upgrading from 0.16.x, close all Pi sessions once if they previously shared one value;
 - `confirmSend`: require UI confirmation for outbox requests;
 - `status`: append a custom status suffix without replacing Pi's lifecycle status.
@@ -195,7 +207,9 @@ For native cross-machine `send`, address the session as `reviewer@workstation` (
 
 The relay carries structured SSH-asserted origin metadata. Incoming headers render `From worker@laptop · unverified cross-machine` and provide a new-message `send` hint to that address. This identity is not cryptographically verified: anyone with SSH access that can invoke the relay can claim it. Cross-machine `ask`, `replyTo`, attachments, supersede, retry, `noWake`, cwd/project-pane routing, and lifecycle actions are not supported in v1.
 
-## Herdr locations, filters and attachments
+Discovery and delivery are bounded by five-second and fifteen-second timeouts respectively. Remote hosts must provide a compatible `pi-intercom relay` command. Non-interactive SSH often has a minimal `PATH`; set the trusted global `crossMachine.remoteCommand` to an absolute command when needed. Unknown relay versions produce an upgrade error; ssh, PATH and timeout failures say what went wrong and whether the message may have arrived.
+
+## Herdr/Rex locations, filters and attachments
 
 `list` can be narrowed to one Herdr workspace or tab, using the bracketed IDs it shows:
 `intercom({ action: "list", workspaceId: "ws-…" })` or `tabId: "tab-…"`. Sessions without a current
