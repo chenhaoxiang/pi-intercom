@@ -38,10 +38,10 @@ intercom({ action: "reply", replyTo: "exact-inbound-ask-id", message: "Retain it
 
 ## Target peers, not panes
 
-- `to` addresses a session name, full ID or unambiguous prefix; `cwd` scopes directory matching. With multiple peers in that directory, supply `to`. Re-list before reusing a stale target and never target self.
+- `to` addresses a session name, full ID or unambiguous prefix; `cwd` scopes directory matching (and acts as a guard with `to`). With multiple peers in that directory, supply `to`. Re-list before reusing a stale target and never target self. Herdr pane and Rex block IDs in `list` show location only.
 - `name@machine` or `<session-id>@machine` reaches a saved Herdr machine or a host accessible by non-interactive SSH, including SSH config aliases. Only new-text `send` and `handover` are supported across machines: no `ask`, reply relationships, attachments, supersede, retry, `noWake` or cwd/pane routing. SSH-asserted origin is not cryptographically verified.
 - Disconnected peers may receive bounded in-memory mailbox sends for 24 hours. The mailbox is lost if the broker exits. Unknown targets are not silently queued.
-- For bounded cross-repo work, use a `pi-subagents` child only when delegation is authorized. Open a visible Herdr project pane only for an authorized long-lived peer; do not invent a different terminal fallback.
+- For bounded cross-repo work, use a `pi-subagents` child only when delegation is authorized. Open a visible Herdr or Rex project pane (`openProjectPaneIfMissing: true`, configured by `projectPlacement`) only for an authorized long-lived peer; do not invent a different terminal fallback.
 - `handover` sends a model-written summary of this transcript. If it handled secrets, prefer the human-reviewable `/handover` flow.
 
 ## Supervise children and preserve active work

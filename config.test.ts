@@ -163,6 +163,37 @@ test("loadConfig rejects invalid busyDelivery values", async () => {
   }
 });
 
+test("loadConfig reads noWakeDelayMs, unset by default", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-intercom-config-"));
+  try {
+    mkdirSync(join(root, "intercom"), { recursive: true });
+    await withAgentDir(root, () => {
+      assert.equal(loadConfig().noWakeDelayMs, undefined);
+      writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ noWakeDelayMs: 15000 }));
+      assert.equal(loadConfig().noWakeDelayMs, 15000);
+      writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ noWakeDelayMs: 0 }));
+      assert.equal(loadConfig().noWakeDelayMs, 0);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("loadConfig rejects a noWakeDelayMs that is not a non-negative integer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-intercom-config-"));
+  try {
+    mkdirSync(join(root, "intercom"), { recursive: true });
+    await withAgentDir(root, () => {
+      for (const value of [-1, 1.5, "15s", null, 2_147_483_648]) {
+        writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ noWakeDelayMs: value }));
+        assert.throws(() => loadConfig(), /"noWakeDelayMs" must be a non-negative integer/, String(value));
+      }
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("loadConfig reads herdr.projectPlacement, defaulting to pane", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-intercom-config-"));
   try {
@@ -173,6 +204,22 @@ test("loadConfig reads herdr.projectPlacement, defaulting to pane", async () => 
       assert.equal(loadConfig().herdr.projectPlacement, "space");
       writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ herdr: { projectPlacement: "tab" } }));
       assert.throws(() => loadConfig(), /"herdr.projectPlacement" must be "pane" or "space"/);
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("loadConfig reads a top-level projectPlacement next to herdr.projectPlacement, unset by default", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-intercom-config-"));
+  try {
+    mkdirSync(join(root, "intercom"), { recursive: true });
+    await withAgentDir(root, () => {
+      assert.equal(loadConfig().projectPlacement, undefined);
+      writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ projectPlacement: "tab", herdr: { projectPlacement: "space" } }));
+      assert.deepEqual([loadConfig().projectPlacement, loadConfig().herdr.projectPlacement], ["tab", "space"]);
+      writeFileSync(join(root, "intercom", "config.json"), JSON.stringify({ projectPlacement: "window" }));
+      assert.throws(() => loadConfig(), /"projectPlacement" must be "pane", "tab", or "space"/);
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

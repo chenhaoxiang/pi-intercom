@@ -10,7 +10,7 @@
 
 ## 发布版本与分支约定
 
-当前源代码候选版本为 **0.18.1-fork.12**，基于社区 **0.18.1**，保留 fork 的 durable ask/reply、scope 路由、wake 策略和 runtime-version 契约，并纳入三项经过审计的 broker 修复。候选通过审核并发布前，已发布 **0.18.1-fork.11** 仍是安装及回退参考。安装前核对同版本不可变 Release。fork 版本统一使用 `<社区版本>-fork.<修订号>`，本地修订不冒充社区新版本。
+当前源代码候选版本为 **0.20.0-fork.1**，基于社区 **0.20.0**（`7e1fc99`），纳入 Rex 终端宿主、`projectPlacement`、`noWakeDelayMs`、Esc 安全投递、broker 稳定性与跨机 SSH 诊断修复，并保留 fork 的默认 `inboundTrigger: "replies"`、durable ask/reply、scope 路由、wake 策略、runtime-version 与结构化 NOT_SENT/UNKNOWN 契约。候选通过审核并发布前，已发布 **0.19.0-fork.2** 仍是安装及回退参考。安装前核对同版本不可变 Release。fork 版本统一使用 `<社区版本>-fork.<修订号>`，本地修订不冒充社区新版本。
 
 - `main`：我们的维护、整合与发布主线，保留 fork 修复。
 - `upstream-main`：仅镜像社区 `main`，不加入 fork 提交，也不作为安装来源。
@@ -19,7 +19,7 @@
 确认匹配的不可变 Release 已存在后再安装固定版本（源代码候选不代表已发布）：
 
 ```bash
-pi install git:github.com/chenhaoxiang/pi-intercom@v0.18.1-fork.12
+pi install git:github.com/chenhaoxiang/pi-intercom@v0.20.0-fork.1
 ```
 
 [GitHub Releases](https://github.com/chenhaoxiang/pi-intercom/releases) 提供可安装的包、来源清单和 `SHA256SUMS` 校验文件；这不是向上游作者的 npm 命名空间发布。发布及制品安装流程见[维护说明](docs/releasing.md)。

@@ -3,6 +3,7 @@ import net from "net";
 import { randomUUID } from "crypto";
 import { writeMessage, createMessageReader } from "./framing.ts";
 import { getBrokerConnectTarget, type BrokerConnectTarget } from "./paths.ts";
+import { normalizeRoster } from "./host-fields.ts";
 import { isMessage, isMessageControl, isMessageReceipt, isMessageStatus, isPendingAsk, isSessionInfo } from "./protocol.ts";
 import { getIntercomScopeId } from "../config.ts";
 import { normalizeRuntimeVersion } from "../runtime-version.ts";
@@ -59,6 +60,20 @@ function getLivenessTimeoutMs(): number {
 function getSendTimeoutMs(): number {
   const raw = Number.parseInt(process.env.PI_INTERCOM_SEND_TIMEOUT_MS ?? "", 10);
   return Number.isSafeInteger(raw) && raw > 0 ? Math.min(raw, 10_000) : 10_000;
+}
+
+// After an event-loop stall, the timers phase runs an expired deadline before the poll phase
+// reads a broker reply that is already buffered on the socket. Deferring the timeout callback by
+// one I/O turn (setImmediate runs after poll) lets that reply settle the request first.
+function startRequestDeadline(ms: number, onTimeout: () => void): () => void {
+  let deferred: NodeJS.Immediate | undefined;
+  const timer = setTimeout(() => {
+    deferred = setImmediate(onTimeout);
+  }, ms);
+  return () => {
+    clearTimeout(timer);
+    if (deferred) clearImmediate(deferred);
+  };
 }
 
 function connectToBrokerTarget(target: BrokerConnectTarget): net.Socket {
@@ -219,7 +234,7 @@ export class IntercomClient extends EventEmitter {
       this.intercomVersion = session.intercomVersion;
       this.disconnectError = null;
       let settled = false;
-      const timeout = setTimeout(() => {
+      const clearDeadline = startRequestDeadline(10000, () => {
         if (!this._sessionId) {
           cleanupConnectionAttempt();
           cleanupSocketListeners();
@@ -229,7 +244,7 @@ export class IntercomClient extends EventEmitter {
           socket.destroy();
           reject(new Error("Connection timeout"));
         }
-      }, 10000);
+      });
       
       let connectionEstablished = false;
       
@@ -312,7 +327,7 @@ export class IntercomClient extends EventEmitter {
       const cleanupConnectionAttempt = () => {
         this.off("_registered", onRegistered);
         socket.off("error", onError);
-        clearTimeout(timeout);
+        clearDeadline();
       };
 
       const cleanupSocketListeners = () => {
@@ -428,7 +443,7 @@ export class IntercomClient extends EventEmitter {
         }
 
         this.pendingLists.delete(requestId);
-        pending.resolve(sessions);
+        pending.resolve(normalizeRoster(sessions));
         break;
       }
 
@@ -669,26 +684,25 @@ export class IntercomClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       const requestId = randomUUID();
       const wrappedResolve = (sessions: SessionInfo[]) => {
-        clearTimeout(timeout);
+        clearDeadline();
         resolve(sessions);
       };
       const wrappedReject = (error: Error) => {
-        clearTimeout(timeout);
+        clearDeadline();
         reject(error);
       };
-      const timeout = setTimeout(() => {
+      const clearDeadline = startRequestDeadline(options.timeoutMs ?? 5000, () => {
         if (this.pendingLists.has(requestId)) {
           this.pendingLists.delete(requestId);
           wrappedReject(new Error("List sessions timeout"));
         }
-      }, options.timeoutMs ?? 5000);
+      });
       this.pendingLists.set(requestId, { resolve: wrappedResolve, reject: wrappedReject });
       try {
         writeMessage(socket, { type: "list", requestId });
       } catch (error) {
-        clearTimeout(timeout);
         this.pendingLists.delete(requestId);
-        reject(toError(error));
+        wrappedReject(toError(error));
       }
     });
   }
@@ -813,14 +827,14 @@ export class IntercomClient extends EventEmitter {
 
     const sendOnce = (targetId?: string, targetEpoch?: string): Promise<SendResult> => new Promise((resolve, reject) => {
       const wrappedResolve = (result: SendResult) => {
-        clearTimeout(timeout);
+        clearDeadline();
         resolve(result);
       };
       const wrappedReject = (error: Error) => {
-        clearTimeout(timeout);
+        clearDeadline();
         reject(error);
       };
-      const timeout = setTimeout(() => {
+      const clearDeadline = startRequestDeadline(getSendTimeoutMs(), () => {
         if (this.pendingSends.has(messageId)) {
           this.pendingSends.delete(messageId);
           wrappedResolve({
@@ -833,15 +847,14 @@ export class IntercomClient extends EventEmitter {
             reason: "Send request timed out; delivery outcome is UNKNOWN and the message may still arrive. Do not retry the same message id.",
           });
         }
-      }, getSendTimeoutMs());
+      });
       this.pendingSends.set(messageId, { resolve: wrappedResolve, reject: wrappedReject });
 
       try {
         writeMessage(socket, { type: "send", to, message, ...(targetId && targetEpoch ? { targetId, targetEpoch } : {}) });
       } catch (error) {
-        clearTimeout(timeout);
         this.pendingSends.delete(messageId);
-        reject(toError(error));
+        wrappedReject(toError(error));
       }
     });
 
@@ -877,27 +890,26 @@ export class IntercomClient extends EventEmitter {
 
     return new Promise((resolve, reject) => {
       const wrappedResolve = (result: SendResult) => {
-        clearTimeout(timeout);
+        clearDeadline();
         resolve(result);
       };
       const wrappedReject = (error: Error) => {
-        clearTimeout(timeout);
+        clearDeadline();
         reject(error);
       };
-      const timeout = setTimeout(() => {
+      const clearDeadline = startRequestDeadline(10000, () => {
         if (this.pendingSends.has(messageId)) {
           this.pendingSends.delete(messageId);
           wrappedReject(new Error("Cancel timeout"));
         }
-      }, 10000);
+      });
       this.pendingSends.set(messageId, { resolve: wrappedResolve, reject: wrappedReject });
 
       try {
         writeMessage(socket, { type: "cancel_message", messageId });
       } catch (error) {
-        clearTimeout(timeout);
         this.pendingSends.delete(messageId);
-        reject(toError(error));
+        wrappedReject(toError(error));
       }
     });
   }
