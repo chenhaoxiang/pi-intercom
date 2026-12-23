@@ -467,15 +467,23 @@ function isIntercomContextMessage(message: BoundaryContextPreview["pendingMessag
   return message.role === "custom" && message.customType === "intercom_message";
 }
 
+function isActionableIntercomDetails(
+  details: unknown,
+  shouldContinue?: (entry: InboundMessageEntry) => boolean,
+): boolean {
+  if (!shouldContinue) return true;
+  if (!details || typeof details !== "object" || !("message" in details)) return false;
+  const candidate = (details as { message?: unknown }).message;
+  if (!candidate || typeof candidate !== "object") return false;
+  return shouldContinue(details as InboundMessageEntry);
+}
+
 function isActionableIntercomContextMessage(
   message: BoundaryContextPreview["pendingMessages"][number],
   shouldContinue?: (entry: InboundMessageEntry) => boolean,
 ): boolean {
   if (!isIntercomContextMessage(message)) return false;
-  if (!shouldContinue) return true;
-  const details = (message as { details?: unknown }).details;
-  if (!details || typeof details !== "object" || !("message" in details)) return true;
-  return shouldContinue(details as InboundMessageEntry);
+  return isActionableIntercomDetails((message as { details?: unknown }).details, shouldContinue);
 }
 
 /** An actionable intercom message after the last assistant message in the context, or one Pi has not appended yet. */
@@ -493,9 +501,16 @@ function hasUnreadIntercomMessage(
  * The same check on the session branch, for an idle session with no boundary preview. Branch entries, unlike context
  * messages, keep a message that a compaction summarized.
  */
-function branchHasUnreadIntercomMessage(entries: readonly SessionEntry[]): boolean {
+function branchHasUnreadIntercomMessage(
+  entries: readonly SessionEntry[],
+  shouldContinue?: (entry: InboundMessageEntry) => boolean,
+): boolean {
   const lastReply = entries.findLastIndex((entry) => entry.type === "message" && entry.message.role === "assistant");
-  return entries.slice(lastReply + 1).some((entry) => entry.type === "custom_message" && entry.customType === "intercom_message");
+  return entries.slice(lastReply + 1).some((entry) =>
+    entry.type === "custom_message"
+    && entry.customType === "intercom_message"
+    && isActionableIntercomDetails((entry as { details?: unknown }).details, shouldContinue),
+  );
 }
 
 export function explicitCrossMachineSendRestriction(
@@ -1925,8 +1940,12 @@ export default function piIntercomExtension(pi: ExtensionAPI, piVersion = VERSIO
         scheduleNoWakeWake(generation, Math.max(delayMs, 100));
         return;
       }
-      if (!branchHasUnreadIntercomMessage(ctx.sessionManager.getBranch())) return;
+      if (!branchHasUnreadIntercomMessage(
+        ctx.sessionManager.getBranch(),
+        (entry) => shouldTriggerInboundMessage({ ...entry, message: { ...entry.message, noWake: false } }),
+      )) return;
       if (wakeWithTriggerTurn) {
+        reserveIdleWake(ctx.sessionManager);
         pi.sendMessage({ customType: "intercom_wake", content: "New intercom message above.", display: false }, { triggerTurn: true });
         return;
       }

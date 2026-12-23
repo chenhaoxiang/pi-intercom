@@ -732,3 +732,17 @@ test("noWakeDelayMs on Pi 1.2 and later: one hidden intercom_wake message starts
     await worker.shutdown().finally(() => fixture.cleanup());
   }
 });
+
+test("noWakeDelayMs: fork default inboundTrigger replies keeps modern context-only noWake messages quiet", { concurrency: false }, async () => {
+  const fixture = await setupFixture();
+  const worker = await fixture.createWorker("quiet-replies-worker", { config: { ...noWakeConfig, inboundTrigger: "replies" } });
+  try {
+    const target = await fixture.waitForSession("quiet-replies-worker");
+    assert.equal((await fixture.planner.send(target.id, { messageId: "quiet-ctx", text: "status only", noWake: true })).delivered, true);
+    await fixture.waitForReceipt("quiet-ctx", "injected");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(worker.modelCalls(), 0, "modern context-only noWake message must not schedule a delayed wake under replies");
+  } finally {
+    await worker.shutdown().finally(() => fixture.cleanup());
+  }
+});

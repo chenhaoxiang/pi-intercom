@@ -211,10 +211,11 @@ Discovery and delivery are bounded by five-second and fifteen-second timeouts re
 
 ## Herdr/Rex locations, filters and attachments
 
-`list` can be narrowed to one Herdr workspace or tab, using the bracketed IDs it shows:
+`list` can be narrowed to one Herdr workspace/tab or Rex session/window, using the bracketed IDs it shows:
 `intercom({ action: "list", workspaceId: "ws-…" })` or `tabId: "tab-…"`. Sessions without a current
-Herdr location are left out. Project panes work under the Herdr TUI and under the Herdr desktop app
-(`herdr-app` + `herdr-core`); open-project-pane sends use `cwd` as before.
+host location are left out. Project panes work under the Herdr TUI, the Herdr desktop app
+(`herdr-app` + `herdr-core`), and Rex (`REX_BLOCK`); open-project-pane sends use `cwd` as before, with
+placement configurable via `projectPlacement`.
 
 `toolExposure: "deferred"` registers the intercom tool only through codemode, and reply hints say so.
 Explicit file attachments carry a pinned SHA-256; the receiver checks the on-disk file is unchanged
